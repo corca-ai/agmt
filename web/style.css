@@ -1,0 +1,1354 @@
+/* ---- The page ---- */
+
+* {
+  box-sizing: border-box;
+}
+:root {
+  color-scheme: dark;
+  --canvas: #1c1c1c;
+  --surface: #191919;
+  --hover: #232323;
+  --selected: #303030;
+  --line: #303030;
+  --edge: #454545;
+  --text: #ededed;
+  --secondary: #c4c4c4;
+  --muted: #a1a1a1;
+  --mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+
+  /* Over the map: surfaces and lines, then text from bright to faint. */
+  --panel: #12181ee0;
+  --panel-line: #33404a;
+  --panel-active: #25313a;
+  --panel-edge: #5d7180;
+  --panel-title: #e6edf3;
+  --panel-button: #dfe9ef;
+  --panel-text: #ced7de;
+  --panel-label: #98a7b3;
+  --panel-note: #7f8f9b;
+
+  /* What the colours of the map mean, as docs/Map legend.md lists them. */
+  --used-by: #84c7fe;
+  --uses: #f5c476;
+  --found: #ff8fd6;
+  --crane: #e8bd77;
+  --beacon: #ff7a6b;
+  --landmark: #e6d3ac;
+  --green: #99bfa3;
+  --added: #5fd08c;
+  --modified: #f2b457;
+  --removed: #ff6b5e;
+}
+body {
+  margin: 0;
+  background: var(--surface);
+  color: var(--text);
+  font:
+    13px -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    sans-serif;
+  overflow: hidden;
+}
+button,
+input {
+  font: inherit;
+  color: inherit;
+  border: 0;
+  background: none;
+  outline-offset: -2px;
+  accent-color: var(--text);
+}
+:focus-visible {
+  outline: 1px solid var(--text);
+}
+button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  cursor: pointer;
+  border-radius: 3px;
+  padding: 8px;
+  color: var(--secondary);
+  white-space: nowrap;
+}
+button:hover,
+.row:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+svg {
+  flex: none;
+  display: block;
+}
+.row {
+  width: 100%;
+  text-align: left;
+  padding: 3px 6px;
+  gap: 7px;
+  font-size: 12px;
+}
+.truncate {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+input {
+  background: var(--canvas);
+  border: 1px solid var(--edge);
+  border-radius: 3px;
+  padding: 10px;
+  width: 100%;
+  margin: 6px 0 12px;
+}
+body[aria-busy="true"]::after {
+  content: "Loading…";
+  position: fixed;
+  right: 12px;
+  bottom: 5px;
+  z-index: 10;
+  color: var(--secondary);
+  background: var(--surface);
+  font-size: 12px;
+  padding: 2px 6px;
+}
+
+/* ---- The map, and what everything over it shares ---- */
+
+.project-graph {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: radial-gradient(
+    120% 85% at 22% 8%,
+    #0c131d 0%,
+    #070b11 42%,
+    #030507 100%
+  );
+}
+.project-graph > canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  touch-action: none;
+  outline: none;
+}
+.project-graph canvas.over {
+  cursor: pointer;
+}
+.project-graph canvas.drag {
+  cursor: grabbing;
+}
+/* Film grain and a faint grade over the city: a static layer the compositor
+   blends, which breaks up the banding in the dark gradients. */
+.project-graph > .grain {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.1;
+  background-image:
+    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  1.3 0 0 0 -0.4'/></filter><rect width='100%25' height='100%25' filter='url(%23n)'/></svg>"),
+    linear-gradient(
+      155deg,
+      rgb(110 160 220 / 0.55) 0%,
+      rgb(110 160 220 / 0) 46%,
+      rgb(6 12 34 / 0.9) 100%
+    );
+}
+.project-graph button {
+  padding: 6px;
+}
+.project-graph .in {
+  color: var(--used-by);
+}
+.project-graph .out {
+  color: var(--uses);
+}
+.project-graph kbd {
+  display: inline-block;
+  min-width: 1.4em;
+  padding: 0 4px;
+  border: 1px solid #44525d;
+  border-radius: 3px;
+  color: var(--panel-button);
+  font: 11px/1.5 system-ui;
+  text-align: center;
+}
+.project-graph button.park-link {
+  display: inline;
+  pointer-events: auto;
+  font: inherit;
+  padding: 0;
+  color: var(--green);
+}
+.project-graph button.park-link:hover {
+  text-decoration: underline;
+}
+
+/* ---- Lines of code ---- */
+
+.seq-source {
+  --indent: calc(var(--depth) * var(--gutter-width));
+  margin-left: var(--indent);
+  margin-right: 8px;
+}
+.seq-line {
+  white-space: pre;
+  line-height: 18px;
+  min-width: max-content;
+  padding-right: 8px;
+  color: #bababa;
+  background: var(--canvas);
+}
+.seq-no {
+  display: inline-flex;
+  justify-content: flex-end;
+  gap: 5px;
+  width: var(--gutter-width);
+  position: sticky;
+  left: 0;
+  background: inherit;
+  padding-right: 9px;
+  color: #838383;
+  margin-right: 10px;
+  border-right: 1px solid var(--line);
+  user-select: none;
+}
+.seq-line:hover .seq-no {
+  color: var(--secondary);
+}
+.seq-token {
+  display: inline-block;
+  font: inherit;
+  background: none;
+  color: #c9c9c9;
+  text-underline-offset: 3px;
+  text-decoration: underline;
+  text-decoration-color: var(--edge);
+}
+.seq-token:is(.chosen, :hover, :focus-visible) {
+  color: var(--text);
+  background: none;
+  text-decoration-color: var(--muted);
+}
+/* The marks before the name of a function that is much used, a blue dot, or
+   that uses much, an orange diamond (CallToken.svelte). They are drawn as a
+   background, so that they are not copied with the code. */
+[data-fan-in="1"] {
+  --in-size: 6px;
+}
+[data-fan-in="2"] {
+  --in-size: 8px;
+}
+[data-fan-in="3"] {
+  --in-size: 10px;
+}
+[data-fan-out="1"] {
+  --out-size: 6px;
+}
+[data-fan-out="2"] {
+  --out-size: 8px;
+}
+[data-fan-out="3"] {
+  --out-size: 10px;
+}
+[data-fan-in][data-fan-out] {
+  --fan-offset: 6px;
+}
+.seq-line :is([data-fan-in], [data-fan-out])::before {
+  content: "";
+  display: inline-block;
+  vertical-align: middle;
+  margin: 0 4px 0 1px;
+  pointer-events: none;
+  --offset: var(--fan-offset, 0px);
+  width: calc(10px + 2 * var(--offset));
+  height: 10px;
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Ccircle cx='5' cy='5' r='5' fill='%2384c7fe'/%3E%3C/svg%3E")
+      calc(50% - var(--offset)) center / var(--in-size, 0px) var(--in-size, 0px)
+      no-repeat,
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M5 0L10 5 5 10 0 5Z' fill='%23f5c476'/%3E%3C/svg%3E")
+      calc(50% + var(--offset)) center / var(--out-size, 0px)
+      var(--out-size, 0px) no-repeat;
+}
+.seq-token[aria-expanded="true"] {
+  text-decoration-color: var(--secondary);
+}
+.syn-keyword {
+  color: #b6afe1;
+}
+.syn-type {
+  color: #9cbbd3;
+}
+.syn-literal {
+  color: #dbc39c;
+}
+.syn-comment {
+  color: #92989e;
+}
+.syn-function {
+  color: #e2e5e8;
+}
+.seq-line .syn-keyword {
+  color: #ada6d6;
+}
+.seq-line .syn-type {
+  color: #94b2c8;
+}
+.seq-line .syn-literal {
+  color: #d0b994;
+}
+.seq-line .syn-comment {
+  color: #8b9096;
+}
+.seq-line .syn-function {
+  color: #d7dadd;
+}
+.graph-code .seq-token.chosen {
+  color: #f2f6fa;
+  background: #374655;
+  border-radius: 2px;
+  user-select: text;
+  text-decoration-color: var(--used-by);
+}
+.graph-code .seq-token.chosen::selection {
+  color: #fff;
+  background: #405970;
+}
+
+/* ---- The code of a call, unfolded below its line ---- */
+
+.call-block {
+  display: flow-root;
+}
+.seq-row[data-message] > .seq-source::before,
+.seq-row.ends-call > .seq-source::after {
+  content: "";
+  display: block;
+  height: 6px;
+}
+.seq-row[data-message] > .seq-source::before {
+  background: linear-gradient(to bottom, rgb(0 0 0 / 36%), transparent);
+}
+.seq-row.ends-call > .seq-source::after {
+  background: linear-gradient(to top, rgb(0 0 0 / 24%), transparent);
+}
+.inline-source .seq-no {
+  left: var(--indent);
+  border-color: var(--edge);
+}
+.inline-origin {
+  color: var(--muted);
+  display: flex;
+  align-items: center;
+  height: 18px;
+  font: 11px/18px var(--mono);
+  user-select: none;
+}
+.inline-origin button {
+  color: inherit;
+  height: 18px;
+  padding: 0 5px;
+}
+.inline-origin button:hover {
+  color: var(--text);
+  background: var(--selected);
+}
+.inline-origin .inline-close {
+  /* Match the line-number gutter and align the path with the source. */
+  width: var(--gutter-width);
+  margin-right: 2px;
+  border-right: 1px solid var(--edge);
+  border-radius: 0;
+  justify-content: flex-end;
+}
+.inline-jump:hover {
+  text-decoration: underline;
+}
+
+/* ---- The code of a file, over its place on the map ---- */
+
+.graph-code {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: top left;
+  pointer-events: none;
+  background: var(--canvas);
+  border: 1px solid var(--edge);
+  border-radius: 4px;
+  overflow: hidden;
+  font: 12px/18px var(--mono);
+  tab-size: 4;
+  color: var(--secondary);
+}
+.graph-code.active {
+  border-color: #89929a;
+}
+.graph-code .caption {
+  height: 29px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 11px;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  white-space: nowrap;
+}
+.graph-code .caption b {
+  font-weight: 400;
+  color: var(--secondary);
+}
+.graph-code.active .caption b {
+  color: var(--text);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .graph-code {
+    transition: border-color 160ms ease-out;
+  }
+  .graph-code .caption b,
+  .project-graph button {
+    transition: color 160ms ease-out;
+  }
+}
+.graph-code .caption span {
+  margin-left: auto;
+  font-size: 11px;
+}
+.graph-code .caption > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.graph-code .implementation {
+  position: relative;
+  height: calc(100% - 29px);
+  overflow: hidden;
+}
+.graph-code .source-row.declared .number,
+.graph-code .source-selection {
+  color: var(--text);
+}
+.graph-code [data-cut]::after {
+  content: " …";
+  color: var(--muted);
+}
+.graph-code .source-row {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: top left;
+  white-space: pre;
+  width: max-content;
+  height: 18px;
+  padding-right: 10px;
+}
+/* The columns of tabs are counted from where the code begins, and not from the
+   number of its line. */
+.graph-code :is([data-line], .seq-text) {
+  display: inline-block;
+}
+.graph-code .number {
+  position: sticky;
+  left: 0;
+  display: inline-block;
+  background: var(--canvas);
+  padding-right: 9px;
+  margin-right: 10px;
+  border-right: 1px solid var(--line);
+  width: 6ch;
+  color: #777f87;
+  text-align: right;
+  user-select: none;
+}
+.graph-code .call-slot {
+  --gutter-width: 6ch;
+  position: absolute;
+  inset: 0 0 auto;
+  transform-origin: top left;
+  width: max-content;
+  min-width: 100%;
+}
+.graph-code.interactive button {
+  pointer-events: auto;
+}
+.graph-code .seq-token {
+  padding: 0;
+  line-height: 18px;
+}
+.graph-code .seq-token[aria-expanded="true"] {
+  color: var(--text);
+}
+.graph-code .inline-origin .site-count {
+  margin-left: 8px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .graph-code .seq-token {
+    transition:
+      background-color 140ms,
+      color 140ms,
+      text-decoration-color 140ms;
+  }
+}
+
+/* ---- What is selected, at the lower left ---- */
+
+.project-info {
+  position: absolute;
+  background: #191919ed;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  font: 12px system-ui;
+  color: var(--secondary);
+  pointer-events: none;
+  left: 10px;
+  bottom: 10px;
+  max-width: min(460px, calc(100% - 20px));
+  line-height: 20px;
+  padding: 5px 9px 7px;
+}
+.project-info.pinned {
+  pointer-events: auto;
+}
+.project-counts {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+/* A button has an edge, here and in the bars. */
+.project-graph .project-counts button {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 8px;
+  border: 1px solid #3a4650;
+  border-radius: 4px;
+  line-height: 18px;
+}
+.project-graph .project-counts button:disabled {
+  border-color: transparent;
+  padding-inline: 0;
+  opacity: 0.6;
+  cursor: default;
+}
+.project-graph .project-counts button.go {
+  color: var(--panel-button);
+}
+.project-graph .project-counts .go:nth-last-child(2),
+.project-graph .project-counts .in ~ .go:last-child {
+  margin-left: auto;
+}
+.project-graph .project-counts .go + .go:last-child {
+  margin-left: 0;
+}
+.project-counts button svg {
+  opacity: 0.7;
+}
+.project-counts button[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+.info-name {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  white-space: nowrap;
+}
+.info-name b {
+  color: var(--panel-title);
+  font-weight: 550;
+  pointer-events: auto;
+}
+/* A long path is cut off at its beginning: the end says more. */
+.info-place {
+  flex: 0 1000 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  direction: rtl;
+}
+.project-graph .info-name .let-go {
+  display: inline-flex;
+  margin: 0 -5px 0 auto;
+  padding: 3px;
+}
+.project-graph .project-counts button[aria-expanded="true"] {
+  background: var(--panel-active);
+}
+.project-neighbors {
+  width: 440px;
+  max-width: 100%;
+  margin-top: 6px;
+  max-height: min(32vh, 260px);
+  overflow: auto;
+  scrollbar-width: thin;
+  border-top: 1px solid var(--line);
+}
+.project-neighbors button {
+  width: 100%;
+  justify-content: space-between;
+}
+.project-neighbors .truncate {
+  direction: rtl;
+  text-align: left;
+}
+.change-info {
+  color: var(--crane);
+}
+.age-info {
+  color: var(--panel-label);
+}
+.beacon-info {
+  color: var(--beacon);
+}
+.landmark-info {
+  color: var(--landmark);
+}
+.diff-info.reached {
+  color: var(--panel-label);
+}
+
+/* ---- The search and the buttons for the view, at the upper right ---- */
+
+.graph-controls {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: flex;
+  align-items: center;
+  padding: 3px 4px;
+  background: var(--panel);
+  border-radius: 5px;
+}
+.graph-controls .search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 6px;
+  color: var(--panel-label);
+  cursor: text;
+}
+.graph-controls .search input {
+  width: min(190px, 36vw);
+  margin: 0;
+  padding: 5px 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  font: 12px system-ui;
+  color: var(--panel-title);
+}
+.graph-controls .search input::placeholder {
+  color: #6f7f8b;
+}
+.graph-controls .search-count {
+  font: 11px system-ui;
+  font-variant-numeric: tabular-nums;
+  color: var(--found);
+}
+.graph-controls #results {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  width: min(340px, calc(100vw - 24px));
+  max-height: min(50vh, 420px);
+  overflow: auto;
+  scrollbar-width: thin;
+  padding: 4px;
+  background: #12181ef2;
+  border-radius: 5px;
+}
+.graph-controls #results .row {
+  display: block;
+  padding: 5px 8px;
+  border-radius: 4px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  color: var(--panel-button);
+}
+.graph-controls #results .row.active {
+  background: var(--panel-active);
+  color: #fff;
+}
+.graph-controls #results small {
+  display: block;
+  color: var(--panel-note);
+  line-height: 1.5;
+}
+.graph-controls #results .none {
+  padding: 5px 8px;
+  font: 12px system-ui;
+  color: var(--panel-note);
+}
+.project-graph .graph-controls .fit {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font: 12px system-ui;
+}
+.graph-controls .compass {
+  display: flex;
+}
+
+/* ---- What the bar, the legend and the notices share ---- */
+
+.city-name,
+.city-key,
+.city-hint {
+  position: absolute;
+  color: var(--panel-label);
+  font: 12px/1.7 system-ui;
+  background: var(--panel);
+  pointer-events: none;
+  padding: 5px 10px;
+  border-radius: 5px;
+}
+
+/* ---- The bar: the city and its commits, at the upper left ---- */
+
+.city-name {
+  top: 12px;
+  left: 12px;
+  padding: 3px 8px 4px;
+  line-height: 1.5;
+}
+/* With commits to play it always has the same width, so that nothing in it
+   moves while they play. */
+.city-name.timed {
+  width: min(540px, calc(100vw - 24px));
+}
+.city-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 22px;
+}
+.city-name strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  color: var(--panel-title);
+  font-weight: 550;
+}
+.city-name .city-size {
+  flex: none;
+  margin-left: auto;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.city-name .past-ask {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px 1px 5px;
+  border: 1px solid #33424d;
+  border-radius: 4px;
+  color: var(--panel-text);
+  font-size: 12px;
+  white-space: nowrap;
+  pointer-events: auto;
+}
+.city-name .past-ask:hover {
+  background: var(--panel-active);
+  color: #fff;
+}
+/* How far the making of the history has come. The width is fixed, so that
+   nothing moves while the count grows. */
+.past-coming {
+  position: relative;
+  flex: none;
+  width: 232px;
+  padding-bottom: 3px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.past-coming i {
+  position: absolute;
+  inset: auto 0 0;
+  height: 2px;
+  background: #8fb3c9;
+  transform-origin: left;
+  transition: transform 0.2s linear;
+}
+.city-name.compact {
+  padding: 3px 8px;
+}
+.city-name .past,
+.city-name .past-about {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+/* The commits are never narrower than their content. Where the line is short,
+   the name of the city is cut off instead. */
+.city-name .past {
+  flex: 1;
+  gap: 6px;
+  min-width: min-content;
+  pointer-events: auto;
+}
+.city-name .past-about {
+  gap: 7px;
+  line-height: 18px;
+}
+.city-name .past button {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 4px;
+  color: var(--panel-text);
+}
+.city-name .past button + button {
+  margin-left: -4px;
+}
+.city-name .past button:hover:not(:disabled),
+.city-name .past button[aria-pressed="true"] {
+  background: var(--panel-active);
+  color: #fff;
+}
+.city-name .past button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.city-name .past input {
+  flex: 1;
+  min-width: 60px;
+  height: 14px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  accent-color: #8fb3c9;
+  cursor: pointer;
+}
+.city-name .past button.past-pace {
+  width: 34px;
+  flex: none;
+  justify-content: center;
+  margin-left: 0;
+  padding: 1px 2px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.city-name .past-count {
+  flex: none;
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  margin: 0;
+  font-size: 12px;
+}
+.city-name .past-when {
+  flex: none;
+  width: 80px;
+  overflow: hidden;
+  pointer-events: auto;
+  font-variant-numeric: tabular-nums;
+}
+.city-name .past-changes {
+  flex: none;
+  display: grid;
+  grid-template-columns: repeat(3, 4ch);
+  justify-items: end;
+  min-height: 18px;
+  font-variant-numeric: tabular-nums;
+}
+.city-name .past-about span {
+  margin: 0;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.city-name .past-about code {
+  font:
+    11.5px ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
+  color: var(--panel-text);
+}
+.city-name .past-about .truncate {
+  flex: 1;
+  min-width: 0;
+  color: var(--panel-text);
+}
+.project-graph button.park-link.past-added {
+  color: var(--added);
+}
+.project-graph button.park-link.past-modified {
+  color: var(--modified);
+}
+.city-name .past-about .past-removed {
+  color: var(--removed);
+  pointer-events: auto;
+}
+
+/* ---- The bar of a review: what is compared, and which city is shown ---- */
+
+.city-name .review-ends {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
+  min-width: 0;
+  pointer-events: auto;
+}
+.city-name select {
+  pointer-events: auto;
+  appearance: none;
+  min-width: 0;
+  max-width: 150px;
+  font: inherit;
+  color: var(--panel-button);
+  background: #1c262e
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='5'%3E%3Cpath d='M0 0l4 5 4-5z' fill='%2398a7b3'/%3E%3C/svg%3E")
+    no-repeat right 6px center;
+  border: 1px solid var(--panel-line);
+  border-radius: 4px;
+  padding: 0 19px 0 7px;
+  cursor: pointer;
+  text-overflow: ellipsis;
+}
+.city-name select:hover,
+.city-name select:focus-visible {
+  border-color: var(--panel-edge);
+  outline: none;
+}
+.city-name select.review-pick {
+  flex: none;
+  width: 94px;
+  color: var(--panel-label);
+}
+.city-name .review-ends button {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 4px;
+  color: var(--panel-label);
+}
+.city-name .review-ends button:hover {
+  background: var(--panel-active);
+  color: #fff;
+}
+.city-name .review-about {
+  margin-top: 3px;
+}
+.city-name .stages {
+  flex: none;
+  display: inline-flex;
+  pointer-events: auto;
+  border: 1px solid var(--panel-line);
+  border-radius: 4px;
+  overflow: hidden;
+}
+.city-name .stages button {
+  padding: 0 8px;
+  font: inherit;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--panel-label);
+}
+.city-name .stages button + button {
+  border-left: 1px solid var(--panel-line);
+}
+.city-name .stages button:hover {
+  color: #fff;
+}
+.city-name .stages button[aria-checked="true"] {
+  background: var(--panel-active);
+  color: #fff;
+}
+.city-name .review-counts {
+  flex: none;
+  display: inline-flex;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+.project-graph .review-counts button.park-link[aria-pressed="true"] {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.city-name a.review-commit {
+  pointer-events: auto;
+  text-decoration: none;
+}
+.city-name a.review-commit:hover code {
+  color: #fff;
+  text-decoration: underline;
+}
+/* Text that leads somewhere has a dotted line under it. */
+.city-name a.review-commit code,
+.project-graph .city-name button.park-link {
+  text-decoration: underline dotted var(--panel-edge);
+  text-underline-offset: 3px;
+}
+
+/* ---- The changed files of a review, on the right ---- */
+
+.review-list {
+  position: absolute;
+  top: 56px;
+  right: 12px;
+  width: min(300px, calc(100vw - 24px));
+  max-height: calc(100% - 116px);
+  display: flex;
+  flex-direction: column;
+  padding: 3px 4px;
+  border-radius: 5px;
+  background: var(--panel);
+  font: 12px/1.7 system-ui;
+  color: var(--panel-label);
+}
+.review-list:not(.open) {
+  width: auto;
+}
+/* The legend, when it is open, takes the lower part of that side. */
+.review-list.beside {
+  max-height: max(120px, calc(100% - 560px));
+}
+.project-graph .review-list button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font: inherit;
+  text-align: left;
+  color: var(--panel-button);
+}
+.project-graph .review-list button:hover,
+.project-graph .review-list button.active {
+  background: var(--panel-active);
+  color: #fff;
+}
+.project-graph .review-list button.review-fold {
+  flex: none;
+  color: var(--panel-text);
+}
+.review-list small {
+  margin-left: auto;
+  flex: none;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--panel-note);
+  white-space: nowrap;
+}
+.review-list .review-fold small {
+  margin-left: 0;
+}
+.review-rows {
+  overflow: auto;
+  scrollbar-width: thin;
+  margin-top: 2px;
+  border-top: 1px solid var(--panel-line);
+  padding-top: 2px;
+}
+.project-graph .review-list button.review-district {
+  margin-top: 3px;
+  font-size: 10.5px;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: #91a6bb;
+}
+.review-list .truncate {
+  min-width: 0;
+}
+.review-list i {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 1px;
+}
+.review-list b {
+  font-weight: 400;
+  margin-left: 6px;
+}
+.review-list b.in {
+  color: var(--added);
+}
+.review-list b.out {
+  color: var(--removed);
+}
+
+/* ---- The legend and the help, at the lower right ---- */
+
+.city-key {
+  right: 12px;
+  bottom: 12px;
+}
+.project-graph .city-key button.place {
+  display: flex;
+  gap: 8px;
+  width: calc(100% + 12px);
+  margin: 0 -6px;
+  padding: 1px 6px;
+  font: inherit;
+  text-align: left;
+  color: var(--panel-label);
+}
+.project-graph .city-key button.place b {
+  font-weight: 500;
+  color: var(--green);
+}
+.project-graph .city-key button.crane-link b {
+  color: var(--crane);
+}
+.project-graph .city-key button.beacon-link b {
+  color: var(--beacon);
+}
+.project-graph .city-key button.landmark-link b {
+  color: var(--landmark);
+}
+.city-key .place span:nth-child(2) {
+  flex: 1;
+}
+.city-key .place .n {
+  font-variant-numeric: tabular-nums;
+  color: var(--panel-text);
+}
+.project-graph .city-key button.place:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.places {
+  border-top: 1px solid var(--panel-line);
+  padding-top: 6px;
+  margin-top: 6px;
+}
+.places small {
+  color: var(--panel-note);
+}
+.city-key .ways dt {
+  color: var(--panel-button);
+}
+.city-key .ways dd {
+  color: var(--panel-label);
+}
+.project-graph .city-key button.lights {
+  display: inline-block;
+  width: auto;
+  margin: 0;
+  padding: 0 7px;
+  border: 1px solid var(--panel-line);
+  border-radius: 4px;
+  color: var(--panel-button);
+  font-size: 12px;
+}
+.city-key.open {
+  width: 278px;
+  max-height: calc(100% - 70px);
+  overflow: auto;
+  scrollbar-width: thin;
+  pointer-events: auto;
+}
+.city-key dl {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  margin: 0;
+  align-items: center;
+}
+.city-key dd {
+  margin: 0;
+  color: var(--panel-text);
+  text-align: right;
+}
+.city-key dd .n {
+  display: inline-block;
+  min-width: 3ch;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--panel-label);
+}
+.key-bar {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+}
+.city-key.open .key-bar {
+  border-top: 1px solid var(--panel-line);
+  padding-top: 6px;
+  margin-top: 6px;
+}
+.project-graph .key-bar button.key-toggle {
+  pointer-events: auto;
+  padding: 1px 7px;
+  border: 1px solid var(--panel-line);
+  border-radius: 4px;
+  color: var(--panel-button);
+  font-size: 12px;
+}
+.project-graph .key-bar button.key-toggle:hover,
+.project-graph .key-bar button.key-toggle[aria-expanded="true"] {
+  background: var(--panel-active);
+  border-color: var(--panel-edge);
+}
+.city-key dd[title] {
+  pointer-events: auto;
+}
+
+/* ---- Cards and hints ---- */
+
+/* Beside the pointer: `.tip` for a control and `.map-tip` for the map. */
+.tip,
+.map-tip {
+  position: absolute;
+  z-index: 5;
+  pointer-events: none;
+  color: var(--panel-text);
+  font: 12px/1.5 system-ui;
+  background: #0d1217f2;
+  border: 1px solid var(--panel-line);
+  border-radius: 5px;
+}
+.tip {
+  top: 0;
+  left: 0;
+  max-width: 270px;
+  padding: 3px 8px;
+}
+.tip kbd {
+  margin-left: 7px;
+}
+.map-tip {
+  max-width: 280px;
+  padding: 4px 9px 5px;
+  white-space: nowrap;
+  transform: translate(16px, 20px);
+}
+/* On the left of the pointer it goes no farther than the edge of a narrow
+   window. */
+.map-tip.left {
+  transform: translate(max(-100% - 12px, 8px - var(--x)), 20px);
+}
+.map-tip.above {
+  transform: translate(16px, calc(-100% - 14px));
+}
+.map-tip.left.above {
+  transform: translate(
+    max(-100% - 12px, 8px - var(--x)),
+    calc(-100% - 14px)
+  );
+}
+.map-tip div {
+  display: flex;
+  gap: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.map-tip b {
+  color: var(--panel-title);
+  font-weight: 550;
+}
+.map-tip small {
+  font-size: 11px;
+  color: var(--panel-note);
+}
+.first-hint {
+  position: absolute;
+  bottom: 18px;
+  left: 50%;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  transform: translateX(-50%);
+  pointer-events: none;
+  color: var(--panel-text);
+  font: 13px/1.5 system-ui;
+  text-align: center;
+  text-shadow:
+    0 0 4px #0d1217,
+    0 0 10px #0d1217;
+}
+.city-hint {
+  left: 12px;
+  bottom: 12px;
+}
+
+/* ---- Small windows ---- */
+
+@media (max-width: 900px) {
+  .first-hint {
+    bottom: 56px;
+  }
+}
+/* Where the bar and the search do not fit beside each other, the bar goes
+   below the search. */
+@media (max-width: 980px) {
+  .city-name .city-size,
+  .city-name .past-when {
+    display: none;
+  }
+  .city-name,
+  .city-key {
+    padding: 2px 7px;
+  }
+  .city-name {
+    left: 3px;
+    top: 48px;
+  }
+  .city-name.timed {
+    width: calc(100vw - 6px);
+  }
+  .city-key {
+    right: 3px;
+    bottom: 3px;
+  }
+  .city-key.open {
+    max-height: calc(100% - 104px);
+  }
+  .review-list {
+    right: 3px;
+    top: 102px;
+    max-height: 40%;
+  }
+}
+/* In a low window the list of a review gives way to the legend while that is
+   open. */
+@media (max-height: 640px) {
+  .review-list.beside {
+    display: none;
+  }
+}
+/* On a phone the panel of the selection stands above the legend button, and
+   gives way to the legend while that is open. The list of a review gives way
+   to an unfolded list of the panel. */
+@media (max-width: 700px) {
+  .project-neighbors {
+    width: 78vw;
+  }
+  .project-info {
+    bottom: 54px;
+  }
+  .city-key.open ~ .project-info,
+  .review-list:has(~ .project-info .project-neighbors) {
+    display: none;
+  }
+}
+/* On a phone the commits leave no room for the name of the city, so it has a
+   line of its own. */
+@media (max-width: 560px) {
+  /* The count of what is inside a file comes a second after the commit. The
+     buttons would go to a second line then, away from under the finger. */
+  .project-counts span {
+    display: none;
+  }
+  .city-title {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+  .city-name.timed strong {
+    flex-basis: 100%;
+  }
+  .city-key.open {
+    max-height: calc(100% - 136px);
+  }
+  .review-list {
+    top: 118px;
+  }
+}

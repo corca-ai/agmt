@@ -1,0 +1,10 @@
+# awiki lint docs/
+# A leading H1 already fails first-block-paragraph in awiki 0.7. From 0.8 on
+# that is a rule of its own, `title-heading`: add it here when moving up.
+[lint.rules]
+orphan = "error"
+island = "error"
+link-only-line = "error"
+broken-document-link = "error"
+first-block-paragraph = "error"
+broken-code-reference = "error"

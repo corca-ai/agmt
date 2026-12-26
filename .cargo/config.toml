@@ -1,0 +1,4 @@
+# On Windows the C library is put into the program. Otherwise the program would
+# run only on computers where Microsoft's C library has been installed.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

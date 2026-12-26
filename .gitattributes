@@ -1,0 +1,4 @@
+# Files have the same line endings on every system. Git would otherwise change
+# them on Windows, and with them what tests compare and what the names of built
+# files are made from.
+* text=auto eol=lf

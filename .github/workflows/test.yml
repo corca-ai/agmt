@@ -1,0 +1,63 @@
+# Checks every change on each system the program is released for. The commands
+# are those of docs/Build and test.md.
+name: Test
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      # What fails on one system says nothing of the others.
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2022]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      # On Windows rustup cannot always replace itself while it runs.
+      - run: rustup update stable --no-self-update && rustup default stable
+      - run: rustup target add wasm32-unknown-unknown
+      - run: npm ci
+      # The program carries the page, so the page is built first.
+      - run: npm run build
+      # A build changes no file that is kept in Git.
+      - run: git diff --exit-code
+      - run: npm run check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo clippy --locked --manifest-path city/Cargo.toml --target-dir target/city --all-targets -- -D warnings
+      - run: cargo test --locked
+      - run: cargo test --locked --manifest-path city/Cargo.toml --target-dir target/city
+      # These run the program that `cargo test` has built.
+      - run: node --test "tests/*.test.ts"
+  style:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: cargo fmt --check
+      - run: cargo fmt --check --manifest-path city/Cargo.toml
+      - run: npm ci
+      - run: npx prettier --check "*.ts" "ui/*.ts" "tests/*.ts" "release/*.ts" "*.md" "docs/*.md"
+      - name: Lint the documents
+        env:
+          URL: https://github.com/corca-ai/awiki/releases/download/v0.8.0
+          FILE: awiki-x86_64-unknown-linux-gnu
+          SHA: be4ca7a9ae4a2d5db721c8be01f388d0f7a667c593ff26c6a7dae025deb542e5
+        run: |
+          curl -sSfLO "$URL/$FILE.tar.xz"
+          echo "$SHA  $FILE.tar.xz" | sha256sum -c
+          tar xJf "$FILE.tar.xz"
+          "$FILE/awiki" lint docs/

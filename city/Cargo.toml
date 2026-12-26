@@ -1,0 +1,19 @@
+[package]
+name = "city"
+version = "0.1.0"
+edition = "2024"
+
+# The work of the page that would take too long in JavaScript. It is compiled
+# to WebAssembly and runs in a worker, beside the thread that draws.
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+
+# An empty workspace, so that Cargo does not take this package for a part of
+# the analyser in the folder above.
+[workspace]

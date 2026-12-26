@@ -1,0 +1,74 @@
+# A tag `v1.2.3` builds the program for every system and makes a draft of
+# a release with them. Nothing is public until the draft is published by
+# hand.
+name: Release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - { system: darwin-arm64, os: macos-15, target: aarch64-apple-darwin }
+          - { system: darwin-x64, os: macos-15, target: x86_64-apple-darwin }
+          # The older the system it is built on, the more it runs on.
+          - {
+              system: linux-x64,
+              os: ubuntu-22.04,
+              target: x86_64-unknown-linux-gnu,
+            }
+          - {
+              system: linux-arm64,
+              os: ubuntu-22.04-arm,
+              target: aarch64-unknown-linux-gnu,
+            }
+          - {
+              system: windows-x64,
+              os: windows-2022,
+              target: x86_64-pc-windows-msvc,
+              end: .exe,
+            }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      # On Windows rustup cannot always replace itself while it runs.
+      - run: rustup update stable --no-self-update && rustup default stable
+      - run: rustup target add wasm32-unknown-unknown ${{ matrix.target }}
+      - run: npm ci
+      - run: npm run build
+      - run: cargo build --release --locked --target ${{ matrix.target }}
+      - run: cp target/${{ matrix.target }}/release/agmt${{ matrix.end }} agmt-${{ matrix.system }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: agmt-${{ matrix.system }}
+          path: agmt-${{ matrix.system }}
+  pack:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: The tag is the version
+        run: test "$GITHUB_REF_NAME" = "v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          path: built
+          merge-multiple: true
+      - run: node release/pack.ts built
+      - run: gh release create "$GITHUB_REF_NAME" --draft --generate-notes dist/*.tar.gz dist/*.zip
+        env:
+          GH_TOKEN: ${{ github.token }}

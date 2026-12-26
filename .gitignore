@@ -1,0 +1,14 @@
+# Dependencies
+/node_modules
+
+# What is built
+/target
+/city/target
+/dist
+/web/app.js
+/web/index.html
+
+# Cities, which hold the source of the repositories they were made from
+/web/manifest.json
+/web/packs/
+/web/.places.json
