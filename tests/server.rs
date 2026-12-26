@@ -343,8 +343,9 @@ fn a_piece_that_two_commits_share_is_not_cleared_away() {
     let before = server.told(&format!("/at?city=town&rev={first}"));
     let long_ago = std::time::SystemTime::now() - Duration::from_secs(4 * 86400);
     for piece in fs::read_dir(server.home().join("web/packs")).unwrap() {
-        let piece = fs::File::open(piece.unwrap().path()).unwrap();
-        piece.set_modified(long_ago).unwrap();
+        // Windows changes the time only of a file that may be written.
+        let piece = fs::File::options().write(true).open(piece.unwrap().path());
+        piece.unwrap().set_modified(long_ago).unwrap();
     }
     let at = server.told(&format!("/at?city=town&rev={second}"));
     for piece in at["packs"].as_array().unwrap() {
