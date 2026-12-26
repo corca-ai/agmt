@@ -413,7 +413,7 @@ fn read_city(
     }
     let bridge_ends = read.nums(4 * bridge_count)?;
     let mut bridges = Vec::with_capacity(bridge_count);
-    for ends in bridge_ends.chunks_exact(4) {
+    for ends in bridge_ends.as_chunks::<4>().0 {
         let a = grid.point(ends[0], ends[1]);
         let b = grid.point(ends[2], ends[3]);
         grid.main[a as usize] = true;
@@ -985,7 +985,7 @@ fn travel(
 /// Where a place of the sheet lies on the island: a few shears, five
 /// numbers each, as `ui/lie.ts` tells them.
 fn bent(bend: &[f64], mut x: f64, mut y: f64) -> (f64, f64) {
-    for w in bend.chunks_exact(5) {
+    for w in bend.as_chunks::<5>().0 {
         let s = w[3] * math::sin(w[2] * (x * w[0] + y * w[1]) + w[4]);
         x -= s * w[1];
         y += s * w[0];
@@ -1051,7 +1051,7 @@ mod tests {
             assert_eq!(at, gates[to]);
         }
         // What each street carries is what goes along it.
-        for (street, row) in rows.chunks_exact(8).enumerate() {
+        for (street, row) in rows.as_chunks::<8>().0.iter().enumerate() {
             let over = ways.iter().filter(|&&s| s as usize == street).count();
             assert_eq!(row[2] as usize, over);
             assert_eq!(row[3] + row[4], row[2]);
@@ -1064,7 +1064,9 @@ mod tests {
         // A place for a light at least on every street, each way it is
         // travelled.
         let ways: i32 = rows
-            .chunks_exact(8)
+            .as_chunks::<8>()
+            .0
+            .iter()
             .map(|row| (row[3] > 0) as i32 + (row[4] > 0) as i32)
             .sum();
         assert!(found.small[0].len() >= 11 * ways as usize);

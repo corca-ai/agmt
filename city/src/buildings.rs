@@ -437,7 +437,9 @@ pub fn build(whole: &[i32], parts: &[f64]) -> Result<Found, Lost> {
         rings[0].clear();
         rings[0].extend(
             b.corners
-                .chunks_exact(2)
+                .as_chunks::<2>()
+                .0
+                .iter()
                 .map(|q| [q[0], q[1], q[0], q[1], 0.0, 0.0]),
         );
         // A garden has a hedge where a lot has a kerb.
@@ -452,7 +454,9 @@ pub fn build(whole: &[i32], parts: &[f64]) -> Result<Found, Lost> {
         rings[0].clear();
         rings[0].extend(
             b.corners
-                .chunks_exact(2)
+                .as_chunks::<2>()
+                .0
+                .iter()
                 .map(|q| [q[0], q[1], cx, cy, 0.0, 0.0]),
         );
         mesh.fan(

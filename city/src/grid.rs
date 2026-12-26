@@ -95,7 +95,9 @@ impl Grid {
     /// The corners of a ring that is told in pairs of numbers.
     pub(crate) fn ring(&mut self, places: &[f64]) -> Vec<u32> {
         places
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|at| self.point(at[0], at[1]))
             .collect()
     }

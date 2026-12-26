@@ -272,7 +272,7 @@ impl Kept {
         file.read_exact(&mut index).ok()?;
         let mut start = (head.len() + index.len()) as u64;
         let mut places = Vec::with_capacity(count);
-        for row in index.chunks_exact(24) {
+        for row in index.as_chunks::<24>().0 {
             let length = |at| u32::from_le_bytes(row[at..at + 4].try_into().unwrap()) as usize;
             let place = Place {
                 segment: self.segments.len(),
